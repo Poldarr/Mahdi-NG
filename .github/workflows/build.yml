@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Unzip project
-        run: unzip -qo MahdiNG6.zip
+        run: unzip -qo MahdiNG7.zip
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: android-actions/setup-android@v3
@@ -72,5 +72,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.VERSION }}
-          name: Mahdi NG ${{ env.VERSION }}
+          name: MahdiNG ${{ env.VERSION }}
           files: V2rayNG/app/build/outputs/apk/*/release/*.apk
