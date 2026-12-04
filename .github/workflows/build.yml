@@ -1,76 +1,111 @@
-name: Build APK
+name: Build MahdiNG
+
 on:
-  push:
   workflow_dispatch:
+  push:
+    branches: [main, master]
+
 permissions:
   contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     env:
+      VERSION: "2.5.${{ github.run_number }}"
       RUST_TOOLCHAIN: "stable"
       GO_VERSION: "1.26"
-      VERSION: "2.5.${{ github.run_number }}"
     steps:
-      - uses: actions/checkout@v4
-      - name: Unzip project
-        run: unzip -qo MahdiNG.zip
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '21' }
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platforms;android-37.1 build-tools;37.0.0 platform-tools'
-      - name: Install NDK
-        run: |
-          echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --channel=0 --install "ndk;30.0.16248370"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> $GITHUB_ENV
-          sed -i '10i\
-              ndkVersion = "30.0.16248370"' V2rayNG/app/build.gradle.kts
-      - name: Build libhevtun
-        run: bash compile-hevtun.sh
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-      - name: Build libaether
-        run: bash compile-aether.sh
-      - uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: false
-      - name: Build Psiphon client
-        run: bash compile-psiphon.sh
-      - name: Build pluggable transport
-        run: bash compile-pt.sh
-      - name: Stage native libraries
-        run: |
-          mkdir -p V2rayNG/app/libs
-          cp -r libs V2rayNG/app
-          cp -r libs-aether/. V2rayNG/app/libs/
-          cp -r libs-psiphon/. V2rayNG/app/libs/
-          cp -r libs-pt/. V2rayNG/app/libs/
-      - name: Fetch Psiphon server list
-        run: bash fetch-psiphon-servers.sh
-      - name: Download libv2ray
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release download v26.12.3 -R patterniha/AndroidLibXrayLite -p 'libv2ray.aar' -D V2rayNG/app/libs
-      - name: Restore signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
-        run: echo "$KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/mahdi.jks
-      - name: Build APK
-        run: |
-          cd V2rayNG
-          echo "sdk.dir=${ANDROID_HOME}" > local.properties
-          chmod 755 gradlew
-          ./gradlew assembleRelease -PpattngVersion="$VERSION" -Pandroid.injected.signing.store.file=$RUNNER_TEMP/mahdi.jks -Pandroid.injected.signing.store.password=mahdi1234 -Pandroid.injected.signing.key.alias=mahdi -Pandroid.injected.signing.key.password=mahdi1234
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MahdiNG-apk
-          path: V2rayNG/app/build/outputs/apk/*/release/*.apk
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ env.VERSION }}
-          name: MahdiNG ${{ env.VERSION }}
-          files: V2rayNG/app/build/outputs/apk/*/release/*.apk
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Unzip project
+      run: unzip -qo MahdiNG.zip
+
+    - name: Setup Java
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - name: Setup Android SDK
+      uses: android-actions/setup-android@v3
+      with:
+        packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools'
+
+    - name: Install NDK
+      run: |
+        echo "y" | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --channel=0 --install "ndk;30.0.16248370"
+        echo "NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> $GITHUB_ENV
+        sed -i '10i\
+        \
+            ndkVersion = "30.0.16248370"' ${{ github.workspace }}/V2rayNG/app/build.gradle.kts
+
+    - name: Build libhevtun
+      run: bash compile-hevtun.sh
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: ${{ env.RUST_TOOLCHAIN }}
+        targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+    - name: Build libaether
+      run: bash compile-aether.sh
+
+    - name: Install Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: ${{ env.GO_VERSION }}
+        cache: false
+
+    - name: Build Psiphon client
+      run: bash compile-psiphon.sh
+
+    - name: Build pluggable transport
+      run: bash compile-pt.sh
+
+    - name: Stage native libraries
+      run: |
+        cp -r ${{ github.workspace }}/libs ${{ github.workspace }}/V2rayNG/app
+        cp -r ${{ github.workspace }}/libs-aether/. ${{ github.workspace }}/V2rayNG/app/libs/
+        cp -r ${{ github.workspace }}/libs-psiphon/. ${{ github.workspace }}/V2rayNG/app/libs/
+        cp -r ${{ github.workspace }}/libs-pt/. ${{ github.workspace }}/V2rayNG/app/libs/
+
+    - name: Fetch Psiphon server list
+      run: bash fetch-psiphon-servers.sh
+
+    - name: Download libv2ray
+      uses: robinraju/release-downloader@v1.13
+      with:
+        repository: 'patterniha/AndroidLibXrayLite'
+        tag: 'v26.11.1'
+        fileName: 'libv2ray.aar'
+        out-file-path: V2rayNG/app/libs/
+
+    - name: Restore keystore
+      run: echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > ${{ github.workspace }}/mahdi.jks
+
+    - name: Build APK
+      run: |
+        cd ${{ github.workspace }}/V2rayNG
+        echo "sdk.dir=${ANDROID_HOME}" > local.properties
+        chmod 755 gradlew
+        ./gradlew assembleRelease -PpattngVersion="$VERSION" \
+          -Pandroid.injected.signing.store.file=${{ github.workspace }}/mahdi.jks \
+          -Pandroid.injected.signing.store.password=mahdi1234 \
+          -Pandroid.injected.signing.key.alias=mahdi \
+          -Pandroid.injected.signing.key.password=mahdi1234
+
+    - name: Upload artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: MahdiNG
+        path: V2rayNG/app/build/outputs/apk/*/release/*.apk
+
+    - name: Release
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ env.VERSION }}
+        name: MahdiNG ${{ env.VERSION }}
+        files: V2rayNG/app/build/outputs/apk/*/release/*.apk
